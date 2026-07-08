@@ -1,13 +1,363 @@
 <!DOCTYPE html>
-<html>
+<html lang="ko">
 <head>
-  <meta charset="UTF-8">
-  <title>내 첫 웹사이트</title>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>코브라 게임</title>
+<style>
+  :root{
+    --bg:#151a12;
+    --panel:#1f2619;
+    --grid-a:#232c1c;
+    --grid-b:#27301f;
+    --cobra:#8fd14f;
+    --cobra-dark:#5a9631;
+    --hood:#b8e986;
+    --food:#e8b04b;
+    --text:#e9efdc;
+    --muted:#8a9478;
+    --danger:#e06c5a;
+  }
+  *{margin:0;padding:0;box-sizing:border-box}
+  body{
+    background:var(--bg);
+    color:var(--text);
+    font-family:'Segoe UI','Apple SD Gothic Neo','Malgun Gothic',sans-serif;
+    min-height:100vh;
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    justify-content:center;
+    padding:16px;
+    user-select:none;
+    -webkit-user-select:none;
+    touch-action:manipulation;
+  }
+  h1{
+    font-size:1.6rem;
+    letter-spacing:.35em;
+    font-weight:700;
+    color:var(--cobra);
+    margin-bottom:4px;
+  }
+  h1 span{color:var(--food)}
+  .sub{color:var(--muted);font-size:.8rem;margin-bottom:14px;letter-spacing:.1em}
+  .hud{
+    display:flex;
+    gap:24px;
+    margin-bottom:10px;
+    font-size:.95rem;
+  }
+  .hud b{color:var(--food);font-variant-numeric:tabular-nums}
+  #board-wrap{position:relative}
+  canvas{
+    background:var(--panel);
+    border-radius:12px;
+    box-shadow:0 0 0 2px var(--cobra-dark), 0 12px 40px rgba(0,0,0,.5);
+    display:block;
+    max-width:100%;
+  }
+  .overlay{
+    position:absolute;
+    inset:0;
+    background:rgba(15,19,12,.82);
+    border-radius:12px;
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    justify-content:center;
+    gap:14px;
+    text-align:center;
+    padding:20px;
+  }
+  .overlay.hidden{display:none}
+  .overlay .big{font-size:1.5rem;font-weight:700;color:var(--cobra)}
+  .overlay .big.dead{color:var(--danger)}
+  .overlay p{color:var(--muted);font-size:.9rem;line-height:1.6}
+  button.start{
+    background:var(--cobra);
+    color:#16200d;
+    border:none;
+    font-size:1rem;
+    font-weight:700;
+    padding:12px 32px;
+    border-radius:999px;
+    cursor:pointer;
+    letter-spacing:.15em;
+    transition:transform .12s ease, background .12s ease;
+  }
+  button.start:hover{background:var(--hood);transform:translateY(-2px)}
+  button.start:focus-visible{outline:3px solid var(--food);outline-offset:3px}
+  .controls{
+    margin-top:16px;
+    display:grid;
+    grid-template-columns:repeat(3,64px);
+    grid-template-rows:repeat(2,64px);
+    gap:8px;
+  }
+  .controls button{
+    background:var(--panel);
+    border:2px solid var(--cobra-dark);
+    color:var(--cobra);
+    font-size:1.4rem;
+    border-radius:12px;
+    cursor:pointer;
+  }
+  .controls button:active{background:var(--cobra-dark);color:#fff}
+  .controls .up{grid-column:2;grid-row:1}
+  .controls .left{grid-column:1;grid-row:2}
+  .controls .down{grid-column:2;grid-row:2}
+  .controls .right{grid-column:3;grid-row:2}
+  .hint{margin-top:12px;color:var(--muted);font-size:.78rem;text-align:center;line-height:1.7}
+  @media (min-width:700px){ .controls{display:none} }
+  @media (prefers-reduced-motion:reduce){ button.start{transition:none} }
+</style>
 </head>
 <body>
-  <h1>안녕하세요!</h1>
-  <h2>hello</h2>
-  <h1>ㅇㅇ</h1>
-  <p>GitHub Pages로 만든 첫 웹사이트입니다.</p>
+ 
+<h1>COBRA <span>·</span> 코브라</h1>
+<div class="sub">먹이를 먹고 몸집을 키우세요</div>
+ 
+<div class="hud">
+  <div>점수 <b id="score">0</b></div>
+  <div>최고 기록 <b id="best">0</b></div>
+  <div>속도 <b id="level">1</b></div>
+</div>
+ 
+<div id="board-wrap">
+  <canvas id="game" width="420" height="420"></canvas>
+ 
+  <div class="overlay" id="overlay">
+    <div class="big" id="overlay-title">🐍 코브라 게임</div>
+    <p id="overlay-msg">방향키 또는 WASD로 조작하세요.<br>스페이스바로 일시정지할 수 있어요.</p>
+    <button class="start" id="btn-start">게임 시작</button>
+  </div>
+</div>
+ 
+<div class="controls">
+  <button class="up" data-dir="up" aria-label="위로">▲</button>
+  <button class="left" data-dir="left" aria-label="왼쪽으로">◀</button>
+  <button class="down" data-dir="down" aria-label="아래로">▼</button>
+  <button class="right" data-dir="right" aria-label="오른쪽으로">▶</button>
+</div>
+ 
+<div class="hint">벽이나 자기 몸에 부딪히면 게임 오버 · 먹이 5개마다 속도가 빨라집니다</div>
+ 
+<script>
+(function(){
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+  const overlay = document.getElementById('overlay');
+  const overlayTitle = document.getElementById('overlay-title');
+  const overlayMsg = document.getElementById('overlay-msg');
+  const btnStart = document.getElementById('btn-start');
+  const elScore = document.getElementById('score');
+  const elBest = document.getElementById('best');
+  const elLevel = document.getElementById('level');
+ 
+  const COLS = 21, ROWS = 21;
+  const CELL = canvas.width / COLS;
+ 
+  let snake, dir, nextDir, food, score, best = 0, level, speed, timer = null;
+  let running = false, paused = false;
+ 
+  const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+ 
+  function reset(){
+    snake = [{x:10,y:10},{x:9,y:10},{x:8,y:10}];
+    dir = {x:1,y:0};
+    nextDir = dir;
+    score = 0; level = 1; speed = 150;
+    placeFood();
+    updateHud();
+  }
+ 
+  function placeFood(){
+    do {
+      food = { x: Math.floor(Math.random()*COLS), y: Math.floor(Math.random()*ROWS) };
+    } while (snake.some(s => s.x === food.x && s.y === food.y));
+  }
+ 
+  function updateHud(){
+    elScore.textContent = score;
+    elBest.textContent = best;
+    elLevel.textContent = level;
+  }
+ 
+  function setDir(d){
+    const m = {up:{x:0,y:-1}, down:{x:0,y:1}, left:{x:-1,y:0}, right:{x:1,y:0}};
+    const nd = m[d];
+    if(!nd) return;
+    // 반대 방향으로는 꺾을 수 없음
+    if(nd.x === -dir.x && nd.y === -dir.y) return;
+    nextDir = nd;
+  }
+ 
+  function tick(){
+    if(paused) return;
+    dir = nextDir;
+    const head = { x: snake[0].x + dir.x, y: snake[0].y + dir.y };
+ 
+    // 벽 또는 몸 충돌
+    if(head.x < 0 || head.y < 0 || head.x >= COLS || head.y >= ROWS ||
+       snake.some(s => s.x === head.x && s.y === head.y)){
+      return gameOver();
+    }
+ 
+    snake.unshift(head);
+ 
+    if(head.x === food.x && head.y === food.y){
+      score += 10;
+      if(score % 50 === 0 && speed > 60){
+        speed -= 12;
+        level++;
+        restartTimer();
+      }
+      placeFood();
+      updateHud();
+    } else {
+      snake.pop();
+    }
+    draw();
+  }
+ 
+  function draw(){
+    // 체크무늬 바닥
+    for(let y=0; y<ROWS; y++){
+      for(let x=0; x<COLS; x++){
+        ctx.fillStyle = (x+y) % 2 === 0 ? css('--grid-a') : css('--grid-b');
+        ctx.fillRect(x*CELL, y*CELL, CELL, CELL);
+      }
+    }
+ 
+    // 먹이
+    ctx.fillStyle = css('--food');
+    ctx.beginPath();
+    ctx.arc(food.x*CELL + CELL/2, food.y*CELL + CELL/2, CELL*0.32, 0, Math.PI*2);
+    ctx.fill();
+ 
+    // 몸통 (꼬리로 갈수록 어두워짐)
+    for(let i = snake.length-1; i >= 1; i--){
+      const t = i / snake.length;
+      ctx.fillStyle = t > 0.5 ? css('--cobra-dark') : css('--cobra');
+      roundCell(snake[i].x, snake[i].y, CELL*0.12);
+    }
+ 
+    // 머리: 코브라답게 후드(넓게)
+    const h = snake[0];
+    ctx.fillStyle = css('--hood');
+    const pad = -CELL*0.08; // 살짝 크게
+    ctx.beginPath();
+    ctx.roundRect(h.x*CELL + pad, h.y*CELL + pad, CELL - pad*2, CELL - pad*2, CELL*0.3);
+    ctx.fill();
+ 
+    // 눈
+    ctx.fillStyle = '#16200d';
+    const ex = h.x*CELL + CELL/2, ey = h.y*CELL + CELL/2;
+    const ox = dir.y !== 0 ? CELL*0.18 : 0;
+    const oy = dir.x !== 0 ? CELL*0.18 : 0;
+    const fx = dir.x*CELL*0.12, fy = dir.y*CELL*0.12;
+    ctx.beginPath(); ctx.arc(ex - ox + fx, ey - oy + fy, CELL*0.08, 0, Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.arc(ex + ox + fx, ey + oy + fy, CELL*0.08, 0, Math.PI*2); ctx.fill();
+  }
+ 
+  function roundCell(x, y, r){
+    ctx.beginPath();
+    ctx.roundRect(x*CELL+1, y*CELL+1, CELL-2, CELL-2, r);
+    ctx.fill();
+  }
+ 
+  function restartTimer(){
+    clearInterval(timer);
+    timer = setInterval(tick, speed);
+  }
+ 
+  function start(){
+    reset();
+    running = true;
+    paused = false;
+    overlay.classList.add('hidden');
+    draw();
+    restartTimer();
+  }
+ 
+  function gameOver(){
+    clearInterval(timer);
+    running = false;
+    if(score > best) best = score;
+    updateHud();
+    overlayTitle.textContent = '게임 오버';
+    overlayTitle.classList.add('dead');
+    overlayMsg.innerHTML = `점수 <b style="color:var(--food)">${score}</b>점 · 최고 기록 <b style="color:var(--food)">${best}</b>점`;
+    btnStart.textContent = '다시 시작';
+    overlay.classList.remove('hidden');
+  }
+ 
+  function togglePause(){
+    if(!running) return;
+    paused = !paused;
+    if(paused){
+      overlayTitle.textContent = '일시정지';
+      overlayTitle.classList.remove('dead');
+      overlayMsg.textContent = '스페이스바를 누르면 계속합니다.';
+      btnStart.textContent = '계속하기';
+      overlay.classList.remove('hidden');
+    } else {
+      overlay.classList.add('hidden');
+    }
+  }
+ 
+  // 키보드
+  document.addEventListener('keydown', e => {
+    const map = {
+      ArrowUp:'up', ArrowDown:'down', ArrowLeft:'left', ArrowRight:'right',
+      w:'up', s:'down', a:'left', d:'right',
+      W:'up', S:'down', A:'left', D:'right'
+    };
+    if(e.key === ' '){
+      e.preventDefault();
+      if(!running) start(); else togglePause();
+      return;
+    }
+    if(map[e.key]){
+      e.preventDefault();
+      if(running && !paused) setDir(map[e.key]);
+    }
+  });
+ 
+  // 시작/재개 버튼
+  btnStart.addEventListener('click', () => {
+    if(running && paused){ togglePause(); }
+    else {
+      overlayTitle.classList.remove('dead');
+      start();
+    }
+  });
+ 
+  // 모바일 버튼
+  document.querySelectorAll('.controls button').forEach(b => {
+    b.addEventListener('click', () => { if(running && !paused) setDir(b.dataset.dir); });
+  });
+ 
+  // 스와이프
+  let tx = null, ty = null;
+  canvas.addEventListener('touchstart', e => {
+    tx = e.touches[0].clientX; ty = e.touches[0].clientY;
+  }, {passive:true});
+  canvas.addEventListener('touchend', e => {
+    if(tx === null) return;
+    const dx = e.changedTouches[0].clientX - tx;
+    const dy = e.changedTouches[0].clientY - ty;
+    if(Math.abs(dx) > 24 || Math.abs(dy) > 24){
+      if(Math.abs(dx) > Math.abs(dy)) setDir(dx > 0 ? 'right' : 'left');
+      else setDir(dy > 0 ? 'down' : 'up');
+    }
+    tx = ty = null;
+  }, {passive:true});
+ 
+  draw();
+})();
+</script>
 </body>
 </html>
+ 
